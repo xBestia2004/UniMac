@@ -137,15 +137,43 @@ def recovery_dmg(name):
 
 def download_recovery(name, on_progress=None):
     """Download BaseSystem.dmg (+ chunklist) for one version. Returns the dmg path."""
+    from .apple_tools import verify_chunklist
+
     info = get_image_info(name)
     d = recovery_dir(name)
     os.makedirs(d, exist_ok=True)
+    chunklist = recovery_chunklist(name)
+    have_chunklist = False
     if info.get("CU") and info.get("CT"):
         try:
-            _download(info["CU"], info["CT"], os.path.join(d, "BaseSystem.chunklist"))
+            _download(info["CU"], info["CT"], chunklist)
+            have_chunklist = True
         except Exception:
             pass  # chunklist is optional
-    return _download(info["AU"], info["AT"], recovery_dmg(name), on_progress)
+    dmg = _download(info["AU"], info["AT"], recovery_dmg(name), on_progress)
+    if have_chunklist:
+        try:
+            verify_chunklist(dmg, chunklist)
+        except Exception:
+            os.remove(dmg)
+            raise
+    return dmg
+
+
+def recovery_chunklist(name):
+    return os.path.join(recovery_dir(name), "BaseSystem.chunklist")
+
+
+def is_verified(name):
+    """True if the downloaded image matches Apple's chunklist; None if no chunklist."""
+    from .apple_tools import verify_chunklist
+    cl = recovery_chunklist(name)
+    if not os.path.isfile(cl):
+        return None
+    try:
+        return verify_chunklist(recovery_dmg(name), cl)
+    except Exception:
+        return False
 
 
 def downloaded_versions():

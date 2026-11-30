@@ -1,139 +1,47 @@
 # **UniMac: one USB, every macOS, from any computer**
 
-Build a bootable multi-version macOS USB drive on **macOS, Linux or Windows**.
+Build a bootable multi-version macOS USB drive on **macOS, Linux or Windows**, or a macOS disk image for your virtual machines.
 
-> Fork of [MultiMac](https://github.com/KantBStoppd/MultiMac) by KantBStoppd (macOS-only original), extended with a Linux + Windows recovery pipeline.
+> Fork of [MultiMac](https://github.com/KantBStoppd/MultiMac) by KantBStoppd (macOS-only original), extended with a Linux + Windows recovery pipeline and a new Qt interface.
 
-Make yourself a bootable macOS Install USB Drive wih as many versions of macOS as you want or Make one USB drive that contains all 10.
-
-This tool was built for technicians, power users, and anyone who maintains multiple Macs.
-
----
+<p align="center"><img src="assets/screenshots/usb.png" width="85%" alt="Create a USB drive"></p>
 
 ## ✨ Features
-- If you are missing any of the macOS Installers you can download them from inside the app
-- (Added in Version 2.0) You can convert any macOS Inatall.app to ISO to attach to a new Virtual Machine CD/DVD drive so you can boot up a mac and install macOS.
-
----
-
-## Screenshots
-
-<p align="center">
-  <img src="assets/ss1.png" width="80%" alt="Screenshot 1">
-</p>
+- **One drive, many versions:** Sierra through Tahoe, one partition each. Pick them in the boot picker with ⌥ Option.
+- **Runs everywhere:** the same app on macOS, Linux and Windows.
+- **Apple tools first:** `softwareupdate` downloads full installers on macOS, and `createinstallmedia`, `diskutil` and `hdiutil` do the work there. On Linux/Windows, recovery images come straight from Apple's servers and are checked against Apple's `.chunklist` SHA-256 manifest.
+- **VM images:** raw `.img`, and with `qemu-img` also VMDK (VMware), VHDX (Hyper-V), QCOW2 (Proxmox / UTM / QEMU) and VDI (VirtualBox). ISO on macOS.
+- **Safe by default:** only USB/SD disks are offered, the system disk is always refused, and you confirm before anything is erased.
 
 <p align="center">
-  <img src="assets/ss2.png" width="80%" alt="Screenshot 2">
+  <img src="assets/screenshots/download.png" width="48%" alt="Downloads">
+  <img src="assets/screenshots/build.png" width="48%" alt="Build progress">
 </p>
 
-<p align="center">
-  <img src="assets/ss3.png" width="80%" alt="Screenshot 3">
-</p>
-
-<p align="center">
-  <img src="assets/ss4.png" width="80%" alt="Screenshot 4">
-</p>
-
-<p align="center">
-  <img src="assets/ss5.png" width="80%" alt="Screenshot 5">
-</p>
-
-<p align="center">
-  <img src="assets/ss6.png" width="80%" alt="Screenshot 6">
-</p>
-
-<p align="center">
-  <img src="assets/ss7.png" width="80%" alt="Screenshot 7">
-</p>
-
-<p align="center">
-  <img src="assets/ss8.png" width="80%" alt="Screenshot 8">
-</p>
-
-<p align="center">
-  <img src="assets/ss9.png" width="80%" alt="Screenshot 9">
-</p>
-
-<p align="center">
-  <img src="assets/ss10.png" width="80%" alt="Screenshot 10">
-</p>
-
-## 🖥️ Supported macOS Versions
-MultiMac supports all macOS installers from the "macOS Era"
-
-- macOS 10.12 Sierra  
-- macOS 10.13 High Sierra  
-- macOS 10.14 Mojave  
-- macOS 10.15 Catalina  
-- macOS 11 Big Sur  
-- macOS 12 Monterey  
-- macOS 13 Ventura  
-- macOS 14 Sonoma  
-- macOS 15 Sequoia
-- macOS 26 Tahoe  
-
----
-
-## 🌍 Platforms
-
-UniMac runs on **macOS, Linux and Windows** from the same code.
+## 🌍 How it works per platform
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Source of macOS | full `Install macOS *.app` | Apple Recovery (`BaseSystem.dmg`, downloaded in the app) | Apple Recovery (downloaded in the app) |
+| Source of macOS | full `Install macOS *.app` (via `softwareupdate`) | Apple Recovery (`BaseSystem.dmg`) | Apple Recovery |
 | USB build | `createinstallmedia` | pure-Python GPT + raw write | pure-Python GPT + raw write |
-| Admin rights | MultiMac Launcher | polkit (`pkexec`) | UAC prompt |
-| Disk image | `.iso` | `.img` | `.img` |
+| Admin rights | run with sudo | polkit (`pkexec`) | UAC prompt |
+| VM image | `.iso` | `.img` / VMDK / VHDX / QCOW2 / VDI | same as Linux |
 
-On Linux and Windows each USB partition holds a **recovery** system. Boot the Mac with **Option (⌥)** held, pick the version, and recovery downloads the full macOS over the internet. Only USB/SD disks are offered, and the boot/system disk is always refused.
+On Linux and Windows each partition holds a **recovery** system: boot the Mac with ⌥ Option held, pick the version, and it downloads the full macOS over the internet.
 
-**Linux** (Arch: `sudo pacman -S python-wxpython`, Debian/Ubuntu: `sudo apt install python3-wxgtk4.0`):
-```
-./unimac.sh
-```
+## 🚀 Run
 
-**Windows** (Python 3.9+ from python.org):
-```
-unimac.bat
-```
-The first run installs wxPython with pip. Newer recovery images may use LZFSE compression, which needs `pip install pyliblzfse` (the launcher tries this for you).
+**Linux:** `./unimac.sh` (uses system PySide6, e.g. `sudo pacman -S pyside6`, otherwise installs it into `.venv` once)
 
----
+**Windows:** `unimac.bat` (needs Python 3.9+ from python.org; installs PySide6 with pip on first run)
 
-## 🧰 Requirements
-- System running macOS
--   
-- USB drive **32GB minimum** (64GB+ recommended) This depends on how many installers you want to include on your drive.
-- 
-- macOS installer apps located in `/Applications`
+**macOS:** `pip3 install -r requirements.txt && sudo python3 main.py`
 
----
+Optional helpers (the **Tools** page shows what is missing): `qemu-img` for VM formats, `pyliblzfse` for LZFSE-compressed recovery images.
 
-## 🚀 Installation
-Download the latest release from the Releases page and place both apps in `/Applications`:
+## 🖥️ Supported macOS versions
+10.12 Sierra · 10.13 High Sierra · 10.14 Mojave · 10.15 Catalina · 11 Big Sur · 12 Monterey · 13 Ventura · 14 Sonoma · 15 Sequoia · 26 Tahoe
 
-- **MultiMac.app**  
-- **MultiMac Launcher.app**
+USB: 16 GB minimum, 64 GB+ for many versions on macOS (full installers). Recovery partitions on Linux/Windows take only ~1–2 GB each.
 
-The MultiMac Launcher is required to launch MultiMac with proper root privileges.
-
----
-
-## 🔧 Usage
-1. Launch **MultiMac Launcher.app**  
-2. Enter your administrator password  
-3. Select your target USB drive 
-4. Select your macOS installers  
-6. Preview build summary and click next  
-7. Click **Start**  
-8. Wait for your Build to Finish 
-
----
-
-## 📄 License
-MIT License
-
----
-
-## 📬 Contact
-For issues, feature requests, or questions, open a GitHub Issue.
+The interface follows the system language (Polish or English); set `UNIMAC_LANG=en` or `pl` to override.
