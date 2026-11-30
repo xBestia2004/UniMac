@@ -1,0 +1,53 @@
+name: 🧪 Test report
+description: Tell us how UniMac worked on your hardware (success reports welcome!)
+labels: ["test-report"]
+body:
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - "✅ Worked: the Mac booted from the drive"
+        - "⚠️ Partly: drive created, but boot or install failed"
+        - "❌ Failed: could not create the drive"
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Drive created on
+      options: [Linux, Windows, macOS]
+    validations:
+      required: true
+  - type: input
+    id: host_details
+    attributes:
+      label: Host OS version
+      placeholder: "Arch Linux 2026.12 / Windows 11 24H2 / macOS 15.2"
+  - type: input
+    id: versions
+    attributes:
+      label: macOS versions on the drive
+      placeholder: "Sonoma, High Sierra"
+    validations:
+      required: true
+  - type: input
+    id: usb
+    attributes:
+      label: USB drive
+      placeholder: "SanDisk Ultra 64 GB, USB 3.0"
+  - type: input
+    id: mac
+    attributes:
+      label: Target Mac (model identifier if you know it)
+      placeholder: "MacBookPro14,1 (2017, Intel) / iMac20,1 (T2)"
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened
+      description: Did the drive show up in the ⌥ Option boot picker? Did Recovery start? Any error?
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (app → Log → Copy)
+      render: text

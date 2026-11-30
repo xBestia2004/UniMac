@@ -1,0 +1,30 @@
+name: 🐛 Bug report
+description: Something in UniMac is broken
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: host
+    attributes:
+      label: Operating system
+      options: [Linux, Windows, macOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: UniMac version or commit
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (app → Log → Copy)
+      render: text
