@@ -3,9 +3,21 @@ import sys
 
 # Packaged builds (PyInstaller) re-launch themselves elevated as the USB writer.
 if len(sys.argv) > 1 and sys.argv[1] == "--usb-writer":
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine"))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from engine import usb_writer
     sys.exit(usb_writer.main(sys.argv[2:]))
+
+# Packaged macOS app: diskutil + createinstallmedia need root, so relaunch through
+# the standard macOS administrator password dialog.
+if (sys.platform == "darwin" and getattr(sys, "frozen", False) and os.geteuid() != 0
+        and "--no-elevate" not in sys.argv):
+    import shlex
+    import subprocess
+    cmd = f"{shlex.quote(sys.executable)} --no-elevate > /tmp/unimac.log 2>&1 &"
+    script = (f'do shell script "{cmd}" with prompt "UniMac needs administrator rights '
+              f'to write USB drives." with administrator privileges')
+    subprocess.run(["osascript", "-e", script])
+    sys.exit(0)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

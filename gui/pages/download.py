@@ -61,6 +61,11 @@ class Row(Card):
         self.get_btn.setCursor(Qt.PointingHandCursor)
         self.get_btn.clicked.connect(self.download)
         lay.addWidget(self.get_btn)
+        self.cancel_btn = QPushButton(t("common.cancel"))
+        self.cancel_btn.setIcon(icon("x", T.BAD))
+        self.cancel_btn.clicked.connect(self.cancel)
+        lay.addWidget(self.cancel_btn)
+        self.cancel_event = None
         self.refresh()
 
     def refresh(self):
@@ -88,6 +93,7 @@ class Row(Card):
         self.folder_btn.setVisible(v.local and not busy)
         self.del_btn.setVisible(v.local and USE_RECOVERY and not busy)
         self.get_btn.setVisible(not busy and v.downloadable)
+        self.cancel_btn.setVisible(busy)
         self.get_btn.setText(t("dl.again") if v.local else t("dl.get"))
         self.get_btn.setObjectName("" if v.local else "PrimarySmall")
         self.get_btn.style().unpolish(self.get_btn)
@@ -96,12 +102,16 @@ class Row(Card):
     def download(self):
         if self.job:
             return
+        import threading
+
         self.bar.setValue(0)
         self.bar.show()
         self.chip.set("0%", "info")
+        self.cancel_event = threading.Event()
+        cancel = self.cancel_event
 
         def work(job, v):
-            return catalog.download(v, lambda p: job.progress.emit(p, ""), job.log.emit)
+            return catalog.download(v, lambda p: job.progress.emit(p, ""), job.log.emit, cancel)
 
         def prog(p, _):
             self.bar.setValue(p)
@@ -111,10 +121,19 @@ class Row(Card):
                          on_done=lambda _: self._finished(None), on_failed=self._finished)
         self.refresh()
 
+    def cancel(self):
+        if self.cancel_event:
+            self.cancel_event.set()
+            self.chip.set(t("common.cancelling"), "warn")
+            self.cancel_btn.setEnabled(False)
+
     def _finished(self, err):
+        cancelled = bool(self.cancel_event and self.cancel_event.is_set())
         self.job = None
+        self.cancel_event = None
+        self.cancel_btn.setEnabled(True)
         self.bar.hide()
-        if err:
+        if err and not cancelled:
             QMessageBox.warning(self, t("dl.error"), err)
         self.page.reload()
 

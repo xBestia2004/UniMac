@@ -103,7 +103,11 @@ def _get_image_info(name):
     return info
 
 
-def _download(url, token, dest, on_progress=None):
+class DownloadCancelled(RuntimeError):
+    pass
+
+
+def _download(url, token, dest, on_progress=None, cancel=None):
     host = urlparse(url).hostname
     req = urllib.request.Request(url, headers={
         "Host": host,
@@ -112,17 +116,26 @@ def _download(url, token, dest, on_progress=None):
         "Cookie": f"AssetToken={token}",
     })
     tmp = dest + ".part"
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done = 0
-        while True:
-            chunk = r.read(1024 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-            done += len(chunk)
-            if on_progress and total:
-                on_progress(int(done * 100 / total), done, total)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise DownloadCancelled("Download cancelled")
+                chunk = r.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if on_progress and total:
+                    on_progress(int(done * 100 / total), done, total)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     os.replace(tmp, dest)
     return dest
 
@@ -135,7 +148,7 @@ def recovery_dmg(name):
     return os.path.join(recovery_dir(name), "BaseSystem.dmg")
 
 
-def download_recovery(name, on_progress=None):
+def download_recovery(name, on_progress=None, cancel=None):
     """Download BaseSystem.dmg (+ chunklist) for one version. Returns the dmg path."""
     from .apple_tools import verify_chunklist
 
@@ -150,7 +163,7 @@ def download_recovery(name, on_progress=None):
             have_chunklist = True
         except Exception:
             pass  # chunklist is optional
-    dmg = _download(info["AU"], info["AT"], recovery_dmg(name), on_progress)
+    dmg = _download(info["AU"], info["AT"], recovery_dmg(name), on_progress, cancel)
     if have_chunklist:
         try:
             verify_chunklist(dmg, chunklist)

@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from .platform_info import IS_WINDOWS, is_admin
@@ -29,19 +30,34 @@ def writer_command(job_path):
     return [sys.executable, "-I", WRITER, "--job", job_path]
 
 
-def run_writer(device, items):
+def run_writer(device, items, cancel_event=None, expect_size=None):
     """
     items: [(name, dmg_path)]. Yields writer protocol lines; returns the exit
     code via StopIteration.value (use `yield from`).
+    cancel_event: threading.Event; when set, a flag file tells the (root) writer to stop.
+    expect_size: drive size the user picked; the writer refuses a different disk.
     """
     tmp = tempfile.mkdtemp(prefix="unimac-")
     job_path = os.path.join(tmp, "job.json")
     log_path = os.path.join(tmp, "writer.log")
-    job = {"device": device, "items": [{"name": n, "path": p} for n, p in items]}
+    cancel_path = os.path.join(tmp, "cancel")
+    job = {"device": device, "items": [{"name": n, "path": p} for n, p in items],
+           "cancel_file": cancel_path}
+    if expect_size:
+        job["expect_size"] = int(expect_size)
     if IS_WINDOWS and not is_admin():
         job["log"] = log_path
     with open(job_path, "w", encoding="utf-8") as f:
         json.dump(job, f)
+
+    stop_watch = threading.Event()
+    if cancel_event is not None:
+        def watch():
+            while not stop_watch.is_set():
+                if cancel_event.wait(0.2):
+                    open(cancel_path, "w").close()
+                    return
+        threading.Thread(target=watch, daemon=True).start()
 
     cmd = writer_command(job_path)
     try:
@@ -51,7 +67,8 @@ def run_writer(device, items):
             return (yield from _run_uac(cmd, log_path))
         return (yield from _run_piped(["pkexec"] + cmd, pkexec=True))
     finally:
-        for p in (job_path, log_path):
+        stop_watch.set()
+        for p in (job_path, log_path, cancel_path):
             try:
                 os.unlink(p)
             except OSError:

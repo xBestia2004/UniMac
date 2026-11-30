@@ -31,14 +31,19 @@ import sys
 import tempfile
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gpt  # noqa: E402
-from udif import UDIFImage  # noqa: E402
+try:  # imported as engine.usb_writer (packaged app)
+    from . import gpt
+    from .udif import UDIFImage
+except ImportError:  # run as a plain script by pkexec / UAC
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gpt  # noqa: E402
+    from udif import UDIFImage  # noqa: E402
 
 IS_WINDOWS = sys.platform.startswith("win")
 MIB = 1024 * 1024
 CHUNK = 4 * MIB
 LOG_FILE = None
+CANCEL_FILE = None
 
 
 def out(tag, text):
@@ -202,6 +207,15 @@ class RawDevice:
         os.close(self.fd)
 
 
+class Cancelled(RuntimeError):
+    pass
+
+
+def check_cancel():
+    if CANCEL_FILE and os.path.exists(CANCEL_FILE):
+        raise Cancelled("Cancelled by user")
+
+
 def stream(dev, offset, blocks, total, on_pct):
     buf = bytearray()
     pos = offset
@@ -210,6 +224,7 @@ def stream(dev, offset, blocks, total, on_pct):
     for b in blocks:
         buf += b
         while len(buf) >= CHUNK:
+            check_cancel()
             dev.pwrite(pos, bytes(buf[:CHUNK]))
             del buf[:CHUNK]
             pos += CHUNK
@@ -224,19 +239,21 @@ def stream(dev, offset, blocks, total, on_pct):
 
 
 def parse_args(argv):
-    global LOG_FILE
+    """Returns (device, items, expect_size)."""
+    global LOG_FILE, CANCEL_FILE
     if len(argv) == 2 and argv[0] == "--job":
         with open(argv[1], encoding="utf-8") as f:
             job = json.load(f)
         LOG_FILE = job.get("log")
-        return job["device"], [(i["name"], i["path"]) for i in job["items"]]
+        CANCEL_FILE = job.get("cancel_file")
+        return job["device"], [(i["name"], i["path"]) for i in job["items"]], job.get("expect_size")
     if len(argv) >= 3 and argv[0] == "--device":
-        return argv[1], [tuple(s.split("=", 1)) for s in argv[2:]]
+        return argv[1], [tuple(s.split("=", 1)) for s in argv[2:]], None
     raise SystemExit("usage: usb_writer.py --job job.json | --device DEV 'Name=/path/BaseSystem.dmg' ...")
 
 
 def main(argv):
-    device, items = parse_args(argv)
+    device, items, expect_size = parse_args(argv)
 
     if IS_WINDOWS:
         import ctypes
@@ -258,9 +275,14 @@ def main(argv):
         disk = WindowsDisk(device) if IS_WINDOWS else LinuxDisk(device)
         out("@P", f"2 Checking {device}")
         size, lbs = disk.inspect()
+        if expect_size and int(expect_size) != size:
+            raise RuntimeError(
+                f"{device} is now {size / 1e9:.1f} GB, but you picked a {int(expect_size) / 1e9:.1f} GB drive. "
+                "The drive was swapped; nothing was erased.")
         parts = gpt.layout([(f"Install macOS {n}", v.gpt_type, v.size) for n, _, v in jobs], size, lbs)
         out("@L", f"Disk {size / 1e9:.1f} GB, {lbs}-byte sectors, {len(parts)} partition(s)")
 
+        check_cancel()  # last moment to stop with the drive untouched
         out("@P", "5 Erasing disk")
         disk.wipe()
 

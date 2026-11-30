@@ -90,51 +90,48 @@ def _detect_drives_linux():
     return drives
 
 
+def _diskutil_info(disk_id):
+    out = subprocess.run(["diskutil", "info", "-plist", disk_id], capture_output=True, check=True).stdout
+    return plistlib.loads(out)
+
+
 def _detect_drives_macos():
+    """External physical disks only (never the internal disk or mounted disk images)."""
     try:
-        result = subprocess.run(
-            ["diskutil", "list", "-plist"],
-            capture_output=True,
-            text=False,
-            check=True
-        )
-        plist = plistlib.loads(result.stdout)
+        listing = plistlib.loads(subprocess.run(
+            ["diskutil", "list", "-plist", "external", "physical"],
+            capture_output=True, check=True).stdout)
     except Exception as e:
         print("detect_drives() failed:", e)
         return []
 
     drives = []
-
-    for item in plist.get("AllDisksAndPartitions", []):
-        device_id = item.get("DeviceIdentifier")
-        if not device_id:
+    for disk_id in listing.get("WholeDisks", []):
+        try:
+            info = _diskutil_info(disk_id)
+        except Exception:
             continue
-
-        device = f"/dev/{device_id}"
-
-        # We will store the FIRST mounted partition under /Volumes
+        if info.get("Internal") or info.get("VirtualOrPhysical") == "Virtual":
+            continue
+        bus = str(info.get("BusProtocol") or "").upper()
+        if bus not in ("USB", "SECURE DIGITAL", "SD", "THUNDERBOLT", "PCI-EXPRESS") and not info.get("RemovableMedia"):
+            continue
+        size = int(info.get("TotalSize") or info.get("Size") or 0)
+        if size <= 0:
+            continue
         mount_point = None
-
-        for part in item.get("Partitions", []):
-            mount = part.get("MountPoint", "")
-            if mount.startswith("/Volumes/"):
-                mount_point = mount
-                break
-
-        if not mount_point:
-            continue
-
-        size = item.get("Size", 0)
-        name = item.get("VolumeName") or device_id
-
-        if size > 0:
-            drives.append({
-                "device": device,
-                "name": name,
-                "size_bytes": size,
-                "type": "USB",
-                "mount_point": mount_point,   # ← THIS IS THE CORRECT ONE
-            })
-
+        for item in listing.get("AllDisksAndPartitions", []):
+            if item.get("DeviceIdentifier") != disk_id:
+                continue
+            for part in item.get("Partitions", []):
+                if str(part.get("MountPoint", "")).startswith("/Volumes/"):
+                    mount_point = part["MountPoint"]
+                    break
+        drives.append({
+            "device": f"/dev/{disk_id}",
+            "name": (info.get("MediaName") or disk_id).strip(),
+            "size_bytes": size,
+            "type": "SD" if "SECURE" in bus else (bus or "USB"),
+            "mount_point": mount_point,
+        })
     return drives
-

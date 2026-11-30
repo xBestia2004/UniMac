@@ -43,15 +43,25 @@ def list_full_installers():
     return out
 
 
-def fetch_full_installer(version, on_progress=None, on_log=None):
+def fetch_full_installer(version, on_progress=None, on_log=None, cancel=None):
     """
     Download "Install macOS X.app" into /Applications with softwareupdate.
     on_progress(pct) gets the percentage softwareupdate prints.
+    cancel: threading.Event; setting it terminates softwareupdate.
     """
+    import threading
+
     if not softwareupdate_available():
         raise RuntimeError("softwareupdate is only available on macOS")
     cmd = ["/usr/sbin/softwareupdate", "--fetch-full-installer", "--full-installer-version", version]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    if cancel is not None:
+        def watch():
+            while proc.poll() is None:
+                if cancel.wait(0.3):
+                    proc.terminate()
+                    return
+        threading.Thread(target=watch, daemon=True).start()
     buf = ""
     while True:
         ch = proc.stdout.read(1)
@@ -70,6 +80,8 @@ def fetch_full_installer(version, on_progress=None, on_log=None):
         else:
             buf += ch
     proc.wait()
+    if cancel is not None and cancel.is_set():
+        raise RuntimeError("Download cancelled")
     if proc.returncode != 0:
         raise RuntimeError(f"softwareupdate failed (code {proc.returncode})")
 

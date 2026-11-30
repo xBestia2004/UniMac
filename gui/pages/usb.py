@@ -232,6 +232,11 @@ class BuildView(Page):
         top.addStretch()
         self.elapsed = label("", "Muted")
         top.addWidget(self.elapsed, 0, Qt.AlignBottom)
+        self.cancel_btn = QPushButton(t("common.cancel"))
+        self.cancel_btn.setIcon(icon("x", T.BAD))
+        self.cancel_btn.clicked.connect(self._cancel)
+        top.addSpacing(12)
+        top.addWidget(self.cancel_btn, 0, Qt.AlignBottom)
         cl.addLayout(top)
         self.msg = label("", "Muted")
         cl.addWidget(self.msg)
@@ -311,6 +316,9 @@ class BuildView(Page):
             on_progress=lambda m, p: b.progress.emit(m, p),
             on_complete=b.complete.emit, on_error=b.error.emit, on_log=b.log.emit)
         engine.on_installer_done = b.one_done.emit
+        self.engine = engine
+        self.cancel_btn.setEnabled(True)
+        self.cancel_btn.show()
         threading.Thread(target=engine.run, daemon=True).start()
         self.timer.start(30)
 
@@ -337,8 +345,23 @@ class BuildView(Page):
         if key in self.rows:
             self.rows[key].set("✓", "ok")
 
+    def _cancel(self):
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(t("usb.cancel.q"))
+        box.setText(f"<b>{t('usb.cancel.q')}</b>")
+        box.setInformativeText(t("usb.cancel.body"))
+        stop = box.addButton(t("common.cancel"), QMessageBox.DestructiveRole)
+        box.addButton(t("usb.back"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is stop:
+            self.engine.cancel()
+            self.cancel_btn.setEnabled(False)
+            self.msg.setText(t("common.cancelling"))
+
     def _finish(self, ok, title, text):
         self.timer.stop()
+        self.cancel_btn.hide()
         if ok:
             self._shown = self._target = 100
             self._tick()
@@ -354,7 +377,10 @@ class BuildView(Page):
         self._finish(True, t("usb.done"), t("usb.done.hint"))
 
     def _on_error(self, msg):
-        self._finish(False, t("usb.failed"), msg)
+        if self.engine.cancel_event.is_set():
+            self._finish(False, t("usb.cancelled"), t("usb.cancelled.hint"))
+        else:
+            self._finish(False, t("usb.failed"), msg)
 
 
 class UsbPage(QStackedWidget):

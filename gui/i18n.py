@@ -92,6 +92,13 @@ _S = {
     "log.copy": ("Kopiuj", "Copy"),
     "log.clear": ("Wyczyść", "Clear"),
     "common.cancel": ("Anuluj", "Cancel"),
+    "common.cancelling": ("Przerywam…", "Stopping…"),
+    "usb.cancel.q": ("Przerwać tworzenie pendrive'a?", "Stop creating the drive?"),
+    "usb.cancel.body": ("Jeśli zapis już ruszył, pendrive będzie niekompletny, dopóki nie utworzysz go ponownie.",
+                        "If writing has started, the drive will be incomplete until you create it again."),
+    "usb.cancelled": ("Przerwano", "Stopped"),
+    "usb.cancelled.hint": ("Tworzenie przerwane. Możesz zacząć od nowa.",
+                           "Creation stopped. You can start again."),
     "common.ok": ("OK", "OK"),
 }
 

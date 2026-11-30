@@ -35,7 +35,7 @@ On Linux and Windows each partition holds a **recovery** system: boot the Mac wi
 
 **Windows:** `unimac.bat` (needs Python 3.9+ from python.org; installs PySide6 with pip on first run)
 
-**macOS:** `pip3 install -r requirements.txt && sudo python3 main.py`
+**macOS:** double-click `UniMac.command` (sets up PySide6 once, then asks for your password in the standard macOS dialog)
 
 Optional helpers (the **Tools** page shows what is missing): `qemu-img` for VM formats, `pyliblzfse` for LZFSE-compressed recovery images.
 

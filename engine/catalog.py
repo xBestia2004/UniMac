@@ -90,16 +90,16 @@ def load_versions(with_apple_list=False, verify=False):
     return sorted(versions.values(), key=lambda v: -v.year)
 
 
-def download(version: MacVersion, on_progress, on_log):
+def download(version: MacVersion, on_progress, on_log, cancel=None):
     if USE_RECOVERY:
         from .recovery import download_recovery
         on_log(f"Apple osrecovery → {version.name}")
-        return download_recovery(version.name, lambda pct, done, total: on_progress(pct))
+        return download_recovery(version.name, lambda pct, done, total: on_progress(pct), cancel)
     from .apple_tools import fetch_full_installer
     if not version.apple_version:
         raise RuntimeError(f"Apple does not offer macOS {version.name} for this Mac via softwareupdate")
     on_log(f"softwareupdate --fetch-full-installer {version.apple_version}")
-    fetch_full_installer(version.apple_version, on_progress, on_log)
+    fetch_full_installer(version.apple_version, on_progress, on_log, cancel)
     return None
 
 

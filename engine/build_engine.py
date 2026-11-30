@@ -4,6 +4,7 @@ import subprocess
 import traceback
 import datetime
 import time
+import threading
 from dataclasses import dataclass
 from typing import List, Callable, Optional
 from .installer_scanner import find_installers_in_applications
@@ -28,6 +29,10 @@ def write_log(message: str):
 class BuildResult:
     success: bool
     error: Optional[str] = None
+
+
+class BuildCancelled(RuntimeError):
+    pass
 
 
 class BuildEngine:
@@ -56,6 +61,16 @@ class BuildEngine:
         self.on_log = on_log or (lambda msg: None)
         self.on_installer_done = lambda name: None
         self.on_engine_event = on_engine_event
+        self.drive = drive or {}
+        self.cancel_event = threading.Event()
+
+    def cancel(self):
+        """Ask the build to stop. Recovery writer stops at the next chunk; macOS between steps."""
+        self.cancel_event.set()
+
+    def _check_cancel(self):
+        if self.cancel_event.is_set():
+            raise BuildCancelled("Cancelled by user")
 
     def get_installers(self):
         return find_installers_in_applications()
@@ -69,42 +84,46 @@ class BuildEngine:
     def run(self) -> BuildResult:
         if USE_RECOVERY:
             return self._run_recovery()
-        # --- REQUIRED ROOT CHECK ---
-        euid = os.geteuid()
-        write_log(f"[DEBUG] Effective UID: {euid}")
-        if euid != 0:
-            raise RuntimeError(
-                "UniMac is not running as root. "
-                "The launcher must execute the binary directly with sudo."
-            )
-        # ---------------------------
         write_log("=== UniMac Build Started ===")
         write_log(f"Installers: {[i.name for i in self.installers]}")
 
         try:
+            # Root is needed for diskutil + createinstallmedia
+            euid = os.geteuid()
+            write_log(f"[DEBUG] Effective UID: {euid}")
+            if euid != 0:
+                raise RuntimeError(
+                    "UniMac needs administrator rights on macOS. "
+                    "Start it from UniMac.command or with: sudo python3 main.py")
+
             # Preflight: ensure installers selected
             if not self.installers:
                 raise Exception("No installers selected")
 
             # Preflight: ensure disk is large enough (dynamic sizing)
             self._check_disk_size()
+            self._check_cancel()
 
             self._progress("Preparing target disk…", 2)
 
             # 1. Erase disk → GPT + HFS+
             self._progress("Erasing disk and creating base layout…", 5)
             self._erase_disk()
+            self._check_cancel()
 
             # 2. Create partitions
-            self._progress("Creating installer partitions…", 15)
+            self._progress("Creating installer partitions…", 10)
             self._create_partitions()
 
-            # 3. Run CIM on each partition
+            # 3. Run CIM on each partition; each installer owns an equal slice of 15–95 %
             total = len(self.installers)
-            for index, installer in enumerate(self.installers, start=1):
-                pct = 15 + int((index / total) * 80)
-                self._progress(f"Building {installer.name} installer…", pct)
+            for index, installer in enumerate(self.installers):
+                self._check_cancel()
+                self._cim_base = 15 + int(index * 80 / total)
+                self._cim_span = 80 / total
+                self._progress(f"Building {installer.name} installer…", self._cim_base)
                 self._run_cim(installer)
+                self._progress(f"{installer.name} done", 15 + int((index + 1) * 80 / total))
 
             self._progress("Finalizing build…", 95)
 
@@ -137,7 +156,8 @@ class BuildEngine:
             self._progress("Waiting for administrator permission…", 1)
             error = None
             items = [(i.name.replace("Install macOS ", ""), i.path) for i in self.installers]
-            lines = run_writer(self.device, items)
+            lines = run_writer(self.device, items, cancel_event=self.cancel_event,
+                               expect_size=self.drive.get("size_bytes"))
             while True:
                 try:
                     line = next(lines)
@@ -216,6 +236,12 @@ class BuildEngine:
 
         if size_bytes is None:
             raise RuntimeError("Could not determine disk size.")
+
+        picked = self.drive.get("size_bytes")
+        if picked and int(picked) != size_bytes:
+            raise RuntimeError(
+                f"{self.device} is now {size_bytes / 1e9:.1f} GB, but you picked a "
+                f"{int(picked) / 1e9:.1f} GB drive. The drive was swapped; nothing was erased.")
 
         required_gb = sum(self._partition_size_for(i.name) for i in self.installers)
         required_bytes = required_gb * (1024**3)
@@ -340,9 +366,7 @@ class BuildEngine:
         safe_name = installer.name
         volume_path = f"/Volumes/{safe_name}"
 
-        self._progress(f"Preparing {installer.name} installer…", 0)
         self.on_log("Preparing createinstallmedia…")
-        self._progress("Copying files…", 0)
 
         if installer.name == "Sierra":
             cmd = [
@@ -361,12 +385,50 @@ class BuildEngine:
                 "--nointeraction",
             ]
 
-        out = self._run(cmd)
-        if out.strip():
-            self.on_log(out)
-
+        self._stream_cim(cmd, installer.name)
         self.on_installer_done(installer.name)
-        self._progress("Finalizing installer…", 0)
+
+    def _stream_cim(self, cmd, name):
+        """Run createinstallmedia, map its 'Copying to disk: 40%' output into our slice, honour cancel."""
+        import re
+
+        self.on_log("[CMD] " + " ".join(cmd))
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1)
+        base = getattr(self, "_cim_base", 15)
+        span = getattr(self, "_cim_span", 80)
+        phase_weight = {"erasing": (0.0, 0.05), "copying": (0.05, 0.9), "making": (0.95, 0.05)}
+        phase = "copying"
+        buf = ""
+        while True:
+            if self.cancel_event.is_set():
+                proc.terminate()
+                proc.wait()
+                raise BuildCancelled("Cancelled by user")
+            ch = proc.stdout.read(1)
+            if not ch:
+                break
+            if ch not in ".\n\r":
+                buf += ch
+                continue
+            text = buf.strip()
+            buf = ""
+            if not text:
+                continue
+            low = text.lower()
+            for key in phase_weight:
+                if low.startswith(key):
+                    phase = key
+            m = re.search(r"(\d+)%", text)
+            if m:
+                start, weight = phase_weight[phase]
+                pct = base + span * (start + weight * int(m.group(1)) / 100)
+                self._progress(f"{name}: {text}", int(pct))
+            else:
+                self.on_log(text)
+        proc.wait()
+        if proc.returncode != 0:
+            raise RuntimeError(f"createinstallmedia failed for {name} (code {proc.returncode})")
 
     # ---------------------------------------------------------
     # ISO conversion path (Option C events)

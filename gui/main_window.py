@@ -1,7 +1,9 @@
+import time
+
 from PySide6.QtCore import Qt
 
 from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QPushButton,
-                               QStackedWidget, QButtonGroup, QLabel)
+                               QStackedWidget, QButtonGroup, QLabel, QMessageBox)
 
 from engine.platform_info import PLATFORM_NAME, USE_RECOVERY, is_admin
 
@@ -106,6 +108,23 @@ class MainWindow(QMainWindow):
     def _icon_name(key):
         return {"usb": "usb", "download": "download", "vm": "vm", "tools": "tools", "log": "log"}[key]
 
+
+    def closeEvent(self, e):
+        build = self.pages["usb"][1].build
+        if build.timer.isActive():  # a build is running
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setText(f"<b>{t('usb.cancel.q')}</b>")
+            box.setInformativeText(t("usb.cancel.body"))
+            stop = box.addButton(t("common.cancel"), QMessageBox.DestructiveRole)
+            box.addButton(t("usb.back"), QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is not stop:
+                e.ignore()
+                return
+            build.engine.cancel()
+            time.sleep(0.5)  # let the cancel flag reach the writer
+        e.accept()
 
     def _download_one(self, name):
         self.show_page("download")
