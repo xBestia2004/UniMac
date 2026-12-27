@@ -20,7 +20,7 @@ jobs:
           - os: windows-latest
             artifact: UniMac-windows-x64
             path: dist/UniMac.exe
-          - os: macos-14         # Apple Silicon
+          - os: macos-latest         # Apple Silicon
             artifact: UniMac-macos-arm64
             path: dist/UniMac-macos.zip
     runs-on: ${{ matrix.os }}
